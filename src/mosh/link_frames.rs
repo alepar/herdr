@@ -2,6 +2,7 @@
 //! injected `x-mosh.link.v1` frames with the existing `crate::protocol` frame writer.
 //! Does not own status semantics.
 
+use crate::client::mosh_outage::predict::ECHO_SUBSCRIBE_KIND;
 use crate::client::mosh_outage::server_hooks::SURFACE_RESYNC_KIND;
 use crate::client::mosh_outage::{LinkStatus, LINK_KIND};
 use crate::protocol::endpoint::ENDPOINT_SNAPSHOT_KIND;
@@ -187,6 +188,21 @@ pub(super) fn encode_resync_frame() -> Vec<u8> {
     out
 }
 
+/// The client's one-time request that the server acknowledge echoed input
+/// (`x-mosh.echo-subscribe.v1`), via the existing frame writer.
+pub(super) fn encode_echo_subscribe_frame() -> Vec<u8> {
+    let mut out = Vec::new();
+    write_message(
+        &mut out,
+        &ClientMessage::EndpointControl {
+            kind: ECHO_SUBSCRIBE_KIND.to_owned(),
+            data: "{}".to_owned(),
+        },
+    )
+    .expect("echo subscribe frame encodes");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,8 +324,8 @@ mod tests {
     fn link_frame_decodes_as_ignored() {
         for status in [
             LinkStatus::Resuming { last_contact_ms: 1500 },
-            LinkStatus::Linked { srtt_ms: None },
-            LinkStatus::Linked { srtt_ms: Some(80) },
+            LinkStatus::Linked { srtt_ms: None, echo: false },
+            LinkStatus::Linked { srtt_ms: Some(80), echo: false },
         ] {
             let bytes = encode_link_frame(&status);
             let msg: ServerMessage =
@@ -378,6 +394,7 @@ mod tests {
     fn other_control_kinds_are_reliable() {
         for kind in [
             "shell.snapshot.v1",
+            "x-mosh.echo-ack.v1",
             LINK_KIND,
             "x-mosh.anything.v1",
         ] {
@@ -422,6 +439,19 @@ mod tests {
             panic!("not EndpointControl");
         };
         assert_eq!(kind, SURFACE_RESYNC_KIND);
+    }
+
+    #[test]
+    fn echo_subscribe_frame_decodes() {
+        let bytes = encode_echo_subscribe_frame();
+        let msg: ClientMessage = read_message(&mut &bytes[..], MAX_GRAPHICS_FRAME_SIZE).unwrap();
+        let ClientMessage::EndpointControl { kind, data } = msg else {
+            panic!("not EndpointControl");
+        };
+        assert_eq!(kind, ECHO_SUBSCRIBE_KIND);
+        assert_eq!(data, "{}");
+        let frames = FrameSplitter::new().push(&bytes).unwrap();
+        assert_eq!(frames, vec![bytes], "one whole frame");
     }
 
     #[test]

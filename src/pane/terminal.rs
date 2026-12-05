@@ -1462,6 +1462,7 @@ impl GhosttyPaneTerminal {
         core.c1_xtgettcap_tracker.observe(bytes);
         let c1_xtgettcap_responses = core.c1_xtgettcap_tracker.drain_pending();
         core.decscusr_tracker.observe(bytes);
+        #[rustfmt::skip] let () = crate::client::mosh_outage::server_hooks::observe_pty(pane_id.raw(), bytes); // mosh-fork hook
         let in_progress_default_color_event = core.default_color_event_tracker.in_progress_event();
         let ordered_events = core
             .default_color_event_tracker
